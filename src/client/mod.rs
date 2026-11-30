@@ -104,6 +104,7 @@ pub struct Client {
     security_context: Option<EndUserSecurityContext>,
     temp_lobs_to_close: Vec<Vec<u8>>,
     db_timezone_offset: OracleIntervalDS,
+    logged_on: bool,
 }
 
 pub(crate) type ClientRef = std::sync::Arc<std::sync::Mutex<Client>>;
@@ -180,7 +181,11 @@ impl Client {
                     _ => return Ok((packet, true)),
                 },
                 Err(err) => {
-                    if err.is_call_timeout_exceeded() {
+                    // Before the logon completes, a timeout is the transport
+                    // connect timeout: there is no call to break, and a
+                    // server that has not answered will not answer a break
+                    // either.
+                    if err.is_call_timeout_exceeded() && self.logged_on {
                         let packet = self.recover_from_error(err)?;
                         return Ok((packet, false));
                     }
@@ -640,7 +645,10 @@ impl Client {
         for option in options.iter() {
             match option.connect(self) {
                 Ok(_) => {
-                    return self.connect_phase_two();
+                    let db_info = self.connect_phase_two()?;
+                    self.transport.set_timeout(None)?;
+                    self.logged_on = true;
+                    return Ok(db_info);
                 }
                 Err(err) => {
                     result = Err(err);
@@ -952,6 +960,7 @@ impl Client {
             pool_id,
             temp_lobs_to_close: Vec::new(),
             db_timezone_offset: OracleIntervalDS::default(),
+            logged_on: false,
         }
     }
 

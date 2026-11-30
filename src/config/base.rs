@@ -267,8 +267,11 @@ impl Config {
     }
 
     /// Sets the default transport connect timeout to use when establishing a
-    /// connection to the database. If a value is specified in the description
-    /// portion of a connect string, that value takes precedence.
+    /// connection to the database. It bounds the TCP connect and then each
+    /// read and write of the logon (TLS handshake, connect and
+    /// authentication), so a server that accepts the connection and never
+    /// answers fails the connect too. If a value is specified in the
+    /// description portion of a connect string, that value takes precedence.
     pub fn set_transport_connect_timeout(
         mut self,
         value: Option<Duration>,
