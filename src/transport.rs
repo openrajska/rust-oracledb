@@ -338,9 +338,16 @@ impl Transport {
         config: &Config,
     ) -> Result<(), Error> {
         stream.set_nodelay(true)?;
-        stream.set_read_timeout(None)?;
-        stream.set_write_timeout(None)?;
+        // The logon runs under the transport connect timeout too; the client
+        // clears it once the logon completes.
+        let timeout = config.transport_connect_timeout();
+        stream.set_read_timeout(timeout)?;
+        stream.set_write_timeout(timeout)?;
         self.socket_num = get_socket_num(&stream);
+        // A previous attempt that ran out of the timeout may have left part
+        // of a packet behind; it never belongs to the new stream.
+        self.residual_bytes = 0;
+        self.last_packet_bytes = 0;
         self.low_level_transport = Some(LowLevelTransport::Tcp(stream));
         if address.protocol() == "tcps" {
             self.negotiate_tls(address.host(), config)?;

@@ -291,8 +291,10 @@ impl PoolConfig {
     }
 
     /// Sets the default transport connect timeout to use when the pool
-    /// establishes a connection to the database. If a value is specified in
-    /// the description portion of a connect string, that value takes
+    /// establishes a connection to the database. It bounds the TCP connect
+    /// and then each read and write of the logon, as
+    /// [Config::set_transport_connect_timeout()] does. If a value is specified
+    /// in the description portion of a connect string, that value takes
     /// precedence.
     pub fn set_transport_connect_timeout(
         mut self,
