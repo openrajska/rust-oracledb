@@ -101,6 +101,25 @@ fn pool_config(
         .set_connection_increment(1))
 }
 
+/// Returns a proxy to the test database and a pool through it that grows one
+/// connection at a time up to the given maximum.
+fn pool_through_proxy(
+    max_connections: usize,
+) -> Result<(Proxy, oracledb::Pool), oracledb::Error> {
+    let test_config = oracledb::get_test_config();
+    let (database, service) = test_config
+        .connect_string
+        .split_once('/')
+        .expect("the test connect string is host:port/service_name");
+    let database = database.to_socket_addrs().unwrap().next().unwrap();
+    let proxy = Proxy::start(database);
+    let pool = oracledb::create_pool(pool_config(
+        &format!("{}/{service}", proxy.address),
+        max_connections,
+    )?)?;
+    Ok((proxy, pool))
+}
+
 /// Returns the session id and serial number identifying a session.
 fn session(
     conn: &oracledb::Connection,
@@ -186,17 +205,7 @@ fn test_6101() -> Result<(), oracledb::Error> {
 /// stopped answering, and that its handle finishes once the connection has
 /// run out of the timeout to log off.
 fn test_6102() -> Result<(), oracledb::Error> {
-    let test_config = oracledb::get_test_config();
-    let (database, service) = test_config
-        .connect_string
-        .split_once('/')
-        .expect("the test connect string is host:port/service_name");
-    let database = database.to_socket_addrs().unwrap().next().unwrap();
-    let proxy = Proxy::start(database);
-    let mut pool = oracledb::create_pool(pool_config(
-        &format!("{}/{service}", proxy.address),
-        1,
-    )?)?;
+    let (proxy, mut pool) = pool_through_proxy(1)?;
     pool.acquire()?.ping()?;
     proxy.go_silent();
 
@@ -204,6 +213,34 @@ fn test_6102() -> Result<(), oracledb::Error> {
     let handle = pool.close_in_background(TIMEOUT)?;
     assert!(started.elapsed() < TIMEOUT / 10, "{:?}", started.elapsed());
     assert!(!handle.is_finished());
+    wait_until_finished(&handle);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= TIMEOUT && elapsed < TIMEOUT + TIMEOUT / 2,
+        "the pool took {elapsed:?} to close"
+    );
+    Ok(())
+}
+
+#[test]
+/// Tests that close_in_background() closes a pool of several connections
+/// within one timeout when the database has stopped answering: the timeout
+/// bounds the whole close, not each logoff.
+fn test_6103() -> Result<(), oracledb::Error> {
+    const CONNECTIONS: usize = 3;
+    let (proxy, mut pool) = pool_through_proxy(CONNECTIONS)?;
+    let conns = (0..CONNECTIONS)
+        .map(|_| pool.acquire())
+        .collect::<Result<Vec<_>, _>>()?;
+    for conn in &conns {
+        conn.ping()?;
+    }
+    drop(conns);
+    assert_eq!(pool.open_count()?, CONNECTIONS);
+    proxy.go_silent();
+
+    let started = Instant::now();
+    let handle = pool.close_in_background(TIMEOUT)?;
     wait_until_finished(&handle);
     let elapsed = started.elapsed();
     assert!(

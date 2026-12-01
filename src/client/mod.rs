@@ -622,12 +622,16 @@ impl Client {
 
     /// Closes the connection to the database like close(), but gives the
     /// database only the given timeout to answer the logoff. The transport is
-    /// closed even when the logoff fails or runs out of time.
+    /// closed even when the logoff fails or runs out of time, and without a
+    /// logoff when the timeout is zero.
     pub(crate) fn close_within(
         &mut self,
         timeout: std::time::Duration,
     ) -> Result<(), Error> {
         self.dbobject_type_cache.clear();
+        if timeout.is_zero() {
+            return self.transport.close();
+        }
         let result = self
             .end_request()
             .and_then(|_| self.transport.set_timeout(Some(timeout)))
