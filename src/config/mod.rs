@@ -40,3 +40,4 @@ pub(crate) use connect_options::Address;
 pub(crate) use connect_options::Description;
 pub(crate) use connect_string_parser::parse_redirect_data;
 pub use pool_config::PoolConfig;
+pub(crate) use pool_config::SessionCallback;

@@ -55,7 +55,11 @@ impl PoolManager {
         let result = ConnImpl::connect(
             self.config.connection_config().clone(),
             self.config.pool_id().into(),
-        );
+        )
+        .map(|mut conn_impl| {
+            conn_impl.set_requires_session_callback(true);
+            conn_impl
+        });
         self.contents_ref.lock().unwrap().add_new_connection(result);
     }
 
