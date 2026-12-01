@@ -29,11 +29,43 @@
 // establishing a connection to the database.
 //-----------------------------------------------------------------------------
 
+use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::Config;
 
+use crate::connection::Connection;
 use crate::error::Error;
+
+type SessionCallbackFn =
+    dyn Fn(&Connection) -> Result<(), Error> + Send + Sync + 'static;
+
+/// Holds the session callback of a pool configuration. Two configurations
+/// are equal only if they share the same callback.
+#[derive(Clone)]
+pub(crate) struct SessionCallback(Arc<SessionCallbackFn>);
+
+impl SessionCallback {
+    /// Calls the session callback with the given connection.
+    pub(crate) fn call(&self, conn: &Connection) -> Result<(), Error> {
+        (self.0)(conn)
+    }
+}
+
+impl fmt::Debug for SessionCallback {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("SessionCallback")
+    }
+}
+
+impl PartialEq for SessionCallback {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for SessionCallback {}
 
 /// Represents configuration used to create a connection pool using
 /// [create_pool()](`crate::create_pool`).
@@ -46,12 +78,18 @@ pub struct PoolConfig {
     ping_interval: Option<Duration>,
     ping_timeout: Option<Duration>,
     pool_id: String,
+    session_callback: Option<SessionCallback>,
 }
 
 impl PoolConfig {
     /// Returns the pool id.
     pub(crate) fn pool_id(&self) -> &str {
         &self.pool_id
+    }
+
+    /// Returns the session callback, if one has been set.
+    pub(crate) fn session_callback(&self) -> Option<&SessionCallback> {
+        self.session_callback.as_ref()
     }
 
     /// Sets the pool id for the pool configuration and sets the connection
@@ -268,6 +306,24 @@ impl PoolConfig {
         Ok(self)
     }
 
+    /// Sets a callback that the pool calls once for each new connection it
+    /// creates, on the first [Pool::acquire()](`crate::Pool::acquire`) that
+    /// returns that connection, on the thread calling `acquire()` and before
+    /// the connection is returned. It is not called when the connection is
+    /// acquired again. It is meant for session setup such as `alter session`
+    /// statements that would otherwise be repeated on every acquire.
+    ///
+    /// If the callback returns an error, `acquire()` returns that error and
+    /// the connection goes back to the pool still marked as new, so the
+    /// callback is called again the next time it is acquired.
+    pub fn set_session_callback<F>(mut self, callback: F) -> Self
+    where
+        F: Fn(&Connection) -> Result<(), Error> + Send + Sync + 'static,
+    {
+        self.session_callback = Some(SessionCallback(Arc::new(callback)));
+        self
+    }
+
     /// Sets the size to use for the statement cache associated with the
     /// connection to the database.
     pub fn set_stmtcachesize(mut self, value: usize) -> Self {
@@ -335,6 +391,7 @@ impl Default for PoolConfig {
             ping_interval: Some(Duration::from_secs(60)),
             ping_timeout: None,
             pool_id: String::new(),
+            session_callback: None,
         }
     }
 }

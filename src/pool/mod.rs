@@ -36,6 +36,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use crate::config::PoolConfig;
+use crate::config::SessionCallback;
 use crate::connection::Connection;
 use crate::error::Error;
 use contents::PoolAcquireResponse;
@@ -49,6 +50,7 @@ use manager::PoolManagerRequest;
 pub struct Pool {
     contents_ref: PoolContentsRef,
     bg_task: Option<thread::JoinHandle<()>>,
+    session_callback: Option<SessionCallback>,
 }
 
 impl Pool {
@@ -66,6 +68,7 @@ impl Pool {
         config.validate()?;
         let actual_config = config.set_pool_id_and_cclass();
         let manager_config = actual_config.clone();
+        let session_callback = actual_config.session_callback().cloned();
         let (tx, rx) = mpsc::channel();
         let contents = PoolContents::new(actual_config, tx);
         let contents_ref =
@@ -76,10 +79,13 @@ impl Pool {
                 PoolManager::new(manager_contents_ref, rx, manager_config);
             manager.run();
         });
-        Ok(Self { contents_ref, bg_task: Some(bg_task) })
+        Ok(Self { contents_ref, bg_task: Some(bg_task), session_callback })
     }
 
-    /// Returns a connection from the pool.
+    /// Returns a connection from the pool. If the connection is new and a
+    /// session callback was set with
+    /// [PoolConfig::set_session_callback()](`crate::PoolConfig::set_session_callback`),
+    /// the callback is called first and its error, if any, is returned.
     pub fn acquire(&self) -> Result<Connection, Error> {
         self.check_open()?;
         let resp = self.contents_ref.lock()?.acquire();
@@ -87,9 +93,11 @@ impl Pool {
             PoolAcquireResponse::Connection(result) => result,
             PoolAcquireResponse::Wait(channel) => channel.recv().unwrap(),
         };
-        conn_impl_result.map(|conn_impl| {
-            Connection::create_pooled(conn_impl, &self.contents_ref)
-        })
+        Connection::create_pooled(
+            conn_impl_result?,
+            &self.contents_ref,
+            self.session_callback.as_ref(),
+        )
     }
 
     /// Returns the number of busy connections in the pool, or an error if the

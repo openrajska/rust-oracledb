@@ -55,6 +55,7 @@ pub(crate) struct ConnImpl {
     client_ref: ClientRef,
     db_info: DbInfo,
     returned_to_pool: Instant,
+    requires_session_callback: bool,
 }
 
 pub(crate) enum ConnImplStatus {
@@ -94,7 +95,12 @@ impl ConnImpl {
         let mut client = Client::new(config, pool_id);
         let db_info = client.connect()?;
         let client_ref = std::sync::Arc::new(std::sync::Mutex::new(client));
-        Ok(ConnImpl { client_ref, db_info, returned_to_pool: Instant::now() })
+        Ok(ConnImpl {
+            client_ref,
+            db_info,
+            returned_to_pool: Instant::now(),
+            requires_session_callback: false,
+        })
     }
 
     /// Creates an empty temporary BLOB, CLOB, or NCLOB.
@@ -137,6 +143,18 @@ impl ConnImpl {
         context: EndUserSecurityContext,
     ) -> Result<(), Error> {
         self.client_ref.lock()?.set_end_user_security_context(context)
+    }
+
+    /// Returns whether the pool's session callback still has to be called for
+    /// this connection.
+    pub(crate) fn requires_session_callback(&self) -> bool {
+        self.requires_session_callback
+    }
+
+    /// Sets whether the pool's session callback still has to be called for
+    /// this connection.
+    pub(crate) fn set_requires_session_callback(&mut self, value: bool) {
+        self.requires_session_callback = value;
     }
 
     /// Sets the returned to pool instant which is used in pool management.

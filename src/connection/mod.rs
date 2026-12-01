@@ -38,6 +38,7 @@ use std::sync::Arc;
 
 use crate::bind_params::BindParameters;
 use crate::config::Config;
+use crate::config::SessionCallback;
 use crate::cursor::Cursor;
 use crate::db_type::DbType;
 use crate::db_value::ToDbValue;
@@ -91,15 +92,27 @@ impl Connection {
         Ok(Connection { conn_impl: Some(conn_impl), pool_contents_ref: None })
     }
 
-    /// Creates a connection from a pooled connection.
+    /// Creates a connection from a pooled connection. If the pooled connection
+    /// is new, the session callback is called first; if it fails, the
+    /// connection goes back to the pool, still marked as new, and the error is
+    /// returned.
     pub(crate) fn create_pooled(
         conn_impl: ConnImpl,
         pool_contents_ref: &PoolContentsRef,
-    ) -> Connection {
-        Connection {
+        session_callback: Option<&SessionCallback>,
+    ) -> Result<Connection, Error> {
+        let requires_session_callback = conn_impl.requires_session_callback();
+        let mut conn = Connection {
             conn_impl: Some(conn_impl),
             pool_contents_ref: Some(pool_contents_ref.clone()),
+        };
+        if requires_session_callback && let Some(callback) = session_callback {
+            callback.call(&conn)?;
+            if let Some(conn_impl) = conn.conn_impl.as_mut() {
+                conn_impl.set_requires_session_callback(false);
+            }
         }
+        Ok(conn)
     }
 
     /// Returns the "call timeout" value currently in effect by the connection
