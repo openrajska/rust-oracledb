@@ -99,6 +99,7 @@ pub struct Client {
     pending_ha_readiness: bool,
     pending_session_state: u8,
     transaction_in_progress: bool,
+    logging_off_within_timeout: bool,
     pool_id: String,
     last_warning: Option<String>,
     security_context: Option<EndUserSecurityContext>,
@@ -180,7 +181,12 @@ impl Client {
                     _ => return Ok((packet, true)),
                 },
                 Err(err) => {
-                    if err.is_call_timeout_exceeded() {
+                    // a logoff that runs out of its timeout is not broken:
+                    // the transport is closed instead, and a break would
+                    // wait for a server that has not answered once more
+                    if err.is_call_timeout_exceeded()
+                        && !self.logging_off_within_timeout
+                    {
                         let packet = self.recover_from_error(err)?;
                         return Ok((packet, false));
                     }
@@ -614,6 +620,31 @@ impl Client {
         self.transport.close()
     }
 
+    /// Closes the connection to the database like close(), but gives the
+    /// database only the given timeout to answer the logoff. The transport is
+    /// closed even when the logoff fails or runs out of time.
+    pub(crate) fn close_within(
+        &mut self,
+        timeout: std::time::Duration,
+    ) -> Result<(), Error> {
+        self.dbobject_type_cache.clear();
+        let result = self
+            .end_request()
+            .and_then(|_| self.transport.set_timeout(Some(timeout)))
+            .and_then(|_| {
+                self.logging_off_within_timeout = true;
+                self.process_message(&mut LogoffMessage::new())
+            })
+            .and_then(|_| self.send_message(&mut EofMessage::new()));
+        match result {
+            Ok(_) => self.transport.close(),
+            Err(err) => {
+                let _ = self.transport.close();
+                Err(err)
+            }
+        }
+    }
+
     /// Ensures that a statement is closed and the cursor number cleared for
     /// errors that require it.
     pub(crate) fn close_cursor(&mut self, statement: &mut CachedStatement) {
@@ -949,6 +980,7 @@ impl Client {
             last_warning: None,
             security_context: None,
             transaction_in_progress: false,
+            logging_off_within_timeout: false,
             pool_id,
             temp_lobs_to_close: Vec::new(),
             db_timezone_offset: OracleIntervalDS::default(),

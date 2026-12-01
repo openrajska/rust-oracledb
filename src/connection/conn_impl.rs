@@ -85,6 +85,15 @@ impl ConnImpl {
         self.client_ref.lock()?.close()
     }
 
+    /// Closes the connection like close(), but gives the database only the
+    /// given timeout to answer the logoff.
+    pub(crate) fn close_within(
+        &mut self,
+        timeout: Duration,
+    ) -> Result<(), Error> {
+        self.client_ref.lock()?.close_within(timeout)
+    }
+
     /// Establishes a connection to the database and returns it.
     pub(crate) fn connect(
         config: Config,

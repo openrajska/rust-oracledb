@@ -34,6 +34,7 @@ mod manager;
 use std::fmt;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use crate::config::PoolConfig;
 use crate::connection::Connection;
@@ -110,11 +111,55 @@ impl Pool {
         Ok(())
     }
 
+    /// Closes the pool like [Pool::close()], but without waiting for its
+    /// connections to be closed: the pool's background thread closes them and
+    /// then ends, and this method returns at once. The returned handle tells
+    /// when that thread has ended.
+    ///
+    /// Each connection is given the timeout to log off; a connection whose
+    /// database does not answer within it is closed without logging off, so
+    /// the background thread always ends. The thread first finishes the work
+    /// it has already started, such as a connection being created.
+    ///
+    /// Like [Pool::close()], it returns an error if a connection is still
+    /// checked out of the pool, and the pool stays open and usable.
+    pub fn close_in_background(
+        &mut self,
+        timeout: Duration,
+    ) -> Result<PoolCloseHandle, Error> {
+        self.check_open()?;
+        self.contents_ref.lock()?.close_in_background(timeout)?;
+        let bg_task = self.bg_task.take().unwrap();
+        Ok(PoolCloseHandle { bg_task })
+    }
+
     /// Returns the number of open connections in the pool, or an error if the
     /// pool has been closed.
     pub fn open_count(&self) -> Result<usize, Error> {
         self.check_open()?;
         Ok(self.contents_ref.lock()?.open_count())
+    }
+}
+
+/// The background thread of a pool closed with
+/// [Pool::close_in_background()], which closes the pool's connections.
+/// Dropping the handle lets the thread finish on its own.
+#[derive(Debug)]
+pub struct PoolCloseHandle {
+    bg_task: thread::JoinHandle<()>,
+}
+
+impl PoolCloseHandle {
+    /// Returns whether the pool's connections have all been closed and its
+    /// background thread has ended.
+    pub fn is_finished(&self) -> bool {
+        self.bg_task.is_finished()
+    }
+
+    /// Waits until the pool's connections have all been closed and its
+    /// background thread has ended.
+    pub fn join(self) {
+        let _ = self.bg_task.join();
     }
 }
 

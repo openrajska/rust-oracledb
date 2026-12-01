@@ -29,6 +29,7 @@
 //-----------------------------------------------------------------------------
 
 use std::sync::mpsc;
+use std::time::Duration;
 
 use crate::config::PoolConfig;
 use crate::connection::ConnImpl;
@@ -45,6 +46,7 @@ pub(super) struct PoolManager {
 pub(super) enum PoolManagerRequest {
     GrowPool,
     ClosePool,
+    ClosePoolInBackground(Duration),
     DropConnection(ConnImpl),
     PingConnection(ConnImpl),
 }
@@ -86,6 +88,14 @@ impl PoolManager {
                     self.grow_pool();
                 }
                 PoolManagerRequest::ClosePool => {
+                    break;
+                }
+                PoolManagerRequest::ClosePoolInBackground(timeout) => {
+                    let connections =
+                        self.contents_ref.lock().unwrap().take_connections();
+                    for mut conn_impl in connections {
+                        let _ = conn_impl.close_within(timeout);
+                    }
                     break;
                 }
                 PoolManagerRequest::DropConnection(mut conn_impl) => {
