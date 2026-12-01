@@ -29,7 +29,7 @@
 //-----------------------------------------------------------------------------
 
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::config::PoolConfig;
 use crate::connection::ConnImpl;
@@ -95,10 +95,13 @@ impl PoolManager {
                     break;
                 }
                 PoolManagerRequest::ClosePoolInBackground(timeout) => {
+                    let deadline = Instant::now() + timeout;
                     let connections =
                         self.contents_ref.lock().unwrap().take_connections();
                     for mut conn_impl in connections {
-                        let _ = conn_impl.close_within(timeout);
+                        let _ = conn_impl.close_within(
+                            deadline.saturating_duration_since(Instant::now()),
+                        );
                     }
                     break;
                 }

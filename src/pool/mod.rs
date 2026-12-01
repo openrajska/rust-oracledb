@@ -124,10 +124,12 @@ impl Pool {
     /// then ends, and this method returns at once. The returned handle tells
     /// when that thread has ended.
     ///
-    /// Each connection is given the timeout to log off; a connection whose
-    /// database does not answer within it is closed without logging off, so
-    /// the background thread always ends. The thread first finishes the work
-    /// it has already started, such as a connection being created.
+    /// The timeout bounds the close as a whole: the connections log off one
+    /// after the other within it, and those still open when it runs out are
+    /// closed without logging off, so the background thread always ends.
+    /// The thread first finishes the work it was given before the close, which
+    /// the timeout does not bound: a connection being created, or a
+    /// connection dropped from the pool being logged off.
     ///
     /// Like [Pool::close()], it returns an error if a connection is still
     /// checked out of the pool, and the pool stays open and usable.
