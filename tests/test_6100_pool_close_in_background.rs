@@ -23,7 +23,7 @@
 //-----------------------------------------------------------------------------
 
 //-----------------------------------------------------------------------------
-// test_6000_pool_close_in_background()
+// test_6100_pool_close_in_background()
 //-----------------------------------------------------------------------------
 
 use std::io::{Read, Write};
@@ -136,7 +136,7 @@ fn wait_until_finished(handle: &oracledb::PoolCloseHandle) {
 /// Tests that close_in_background() closes the pool: the pool can no longer
 /// be used, and once the handle has finished, every connection the pool held
 /// is logged off.
-fn test_6000() -> Result<(), oracledb::Error> {
+fn test_6100() -> Result<(), oracledb::Error> {
     let admin_conn = common::admin_conn();
     let test_config = oracledb::get_test_config();
     let mut pool =
@@ -160,7 +160,7 @@ fn test_6000() -> Result<(), oracledb::Error> {
 #[test]
 /// Tests that close_in_background() fails like close() while a connection is
 /// checked out of the pool, and leaves the pool open and usable.
-fn test_6001() -> Result<(), oracledb::Error> {
+fn test_6101() -> Result<(), oracledb::Error> {
     let test_config = oracledb::get_test_config();
     let mut pool =
         oracledb::create_pool(pool_config(&test_config.connect_string, 2)?)?;
@@ -185,7 +185,7 @@ fn test_6001() -> Result<(), oracledb::Error> {
 /// Tests that close_in_background() returns at once when the database has
 /// stopped answering, and that its handle finishes once the connection has
 /// run out of the timeout to log off.
-fn test_6002() -> Result<(), oracledb::Error> {
+fn test_6102() -> Result<(), oracledb::Error> {
     let test_config = oracledb::get_test_config();
     let (database, service) = test_config
         .connect_string
