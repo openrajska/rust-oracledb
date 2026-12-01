@@ -31,6 +31,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use crate::config::PoolConfig;
 use crate::connection::ConnImpl;
@@ -216,6 +217,30 @@ impl PoolContents {
         self.connections_requiring_ping.clear();
         self.connections_requiring_drop.clear();
         Ok(())
+    }
+
+    /// Asks the manager to close all of the connections in the pool, each
+    /// within the given timeout, and then to stop.
+    pub(super) fn close_in_background(
+        &mut self,
+        timeout: Duration,
+    ) -> Result<(), Error> {
+        if self.num_busy > 0 {
+            return Err(Error::pool_has_busy_connections());
+        }
+        self.send_manager_request(PoolManagerRequest::ClosePoolInBackground(
+            timeout,
+        ));
+        Ok(())
+    }
+
+    /// Removes all of the connections from the pool and returns them.
+    pub(super) fn take_connections(&mut self) -> Vec<ConnImpl> {
+        let mut connections: Vec<ConnImpl> =
+            self.free_connections.drain(..).collect();
+        connections.extend(self.connections_requiring_ping.drain(..));
+        connections.append(&mut self.connections_requiring_drop);
+        connections
     }
 
     /// Creates a new structure containing the contents of the pool.
